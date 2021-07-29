@@ -8,36 +8,34 @@ net.ipv4.ip_forward = 1
 EOF
 
 modprobe br_netfilter
-sysctl -p /etc/sysctl.d/k8s.conf
-sysctl --system
-```
+#sysctl -p /etc/sysctl.d/k8s.conf
+#sysctl --system
 
-```bash
+# 查看SELinux状态
+sestatus	
+SELinux status: disabled
+# 禁用SELINUX：
+setenforce 0
+vim /etc/selinux/config
+SELINUX=disabled
+
+# 禁用swap：
+vim /etc/fstab 
+#/dev/mapper/cl-swap     swap                    swap    defaults        0 0
+
 # 修改hostname
 vim /etc/hostname 
 # 将本机IP指向hostname
 vim /etc/hosts	
 ```
 
-禁用SELINUX：
-```bash
-$ setenforce 0
-$ cat /etc/selinux/config
-SELINUX=disabled
-
-# 查看SELinux状态
-sestatus	
-SELinux status: disabled
-```
-
-禁用swap：
-```bash
-vim /etc/fstab 
-#/dev/mapper/cl-swap     swap                    swap    defaults        0 0
-```
-
 安装docker：
 ```bash
+sudo apt-get update && sudo apt-get install -y apt-transport-https ca-certificates curl gnupg lsb-release \
+ && curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /usr/share/keyrings/docker-archive-keyring.gpg \
+ && echo "deb [arch=amd64 signed-by=/usr/share/keyrings/docker-archive-keyring.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null \
+ && sudo apt-get update && sudo apt-get install -y docker-ce docker-ce-cli containerd.io
+
 cat <<EOF | sudo tee /etc/docker/daemon.json
 {
   "exec-opts": ["native.cgroupdriver=systemd"],
@@ -65,11 +63,25 @@ kubeadm config print init-defaults > kubeadm-init.yaml
 # 将imageRepository: k8s.gcr.io修改为imageRepository: registry.cn-hangzhou.aliyuncs.com/google_containers
 
 kubeadm config images pull --config kubeadm-init.yaml 
-docker pull coredns/coredns:1.8.0
+docker pull coredns/coredns
 docker tag coredns/coredns:1.8.0 registry.cn-hangzhou.aliyuncs.com/google_containers/coredns:v1.8.0
 
 
-kubeadm init --config kubeadm-init.yaml
+#kubeadm init --config kubeadm-init.yaml
+kubeadm init --apiserver-advertise-address=172.10.100.116 --control-plane-endpoint=cluster-endpoint --pod-network-cidr=10.244.0.0/16 --image-repository=registry.cn-hangzhou.aliyuncs.com/google_containers
+
+wget https://raw.githubusercontent.com/coreos/flannel/master/Documentation/kube-flannel.yml
+kubectl apply -f  kube-flannel.yml
+
+echo 'source <(kubectl completion bash)' >>~/.bashrc
+export KUBECONFIG=/etc/kubernetes/admin.conf
+```
+
+如果忘记保存上面的 token 和 sha256 值的话：
+```bash
+kubeadm token list
+openssl x509 -pubkey -in /etc/kubernetes/pki/ca.crt | openssl rsa -pubin -outform der 2>/dev/null | openssl dgst -sha256 -hex | sed 's/^.* //'
+```
 
 Your Kubernetes control-plane has initialized successfully!
 
@@ -87,19 +99,20 @@ You should now deploy a pod network to the cluster.
 Run "kubectl apply -f [podnetwork].yaml" with one of the options listed at:
   https://kubernetes.io/docs/concepts/cluster-administration/addons/
 
+You can now join any number of control-plane nodes by copying certificate authorities
+and service account keys on each node and then running the following as root:
+
+  kubeadm join cluster-endpoint:6443 --token xk9iw1.ydhk3mw9ss72wch8 \
+        --discovery-token-ca-cert-hash sha256:2b7b713af0261b08490e7710db55f23a3c3016410c85d2dbfb1a607ee48b04d4 \
+        --control-plane 
+
 Then you can join any number of worker nodes by running the following on each as root:
 
-kubeadm join 172.10.100.116:6443 --token abcdef.0123456789abcdef \
-        --discovery-token-ca-cert-hash sha256:7ff4ce77beb00ffa827e8e0b42f27172ddee8c6480d4953ec542aca8576b1d00 
-```
+kubeadm join cluster-endpoint:6443 --token xk9iw1.ydhk3mw9ss72wch8 \
+        --discovery-token-ca-cert-hash sha256:2b7b713af0261b08490e7710db55f23a3c3016410c85d2dbfb1a607ee48b04d4 
 
-如果忘记保存上面的 token 和 sha256 值的话：
+
 ```bash
-kubeadm token list
-openssl x509 -pubkey -in /etc/kubernetes/pki/ca.crt | openssl rsa -pubin -outform der 2>/dev/null | openssl dgst -sha256 -hex | sed 's/^.* //'
-```
-
-
 wget https://docs.projectcalico.org/v3.8/manifests/calico.yaml
 cat kubeadm-init.yaml | grep serviceSubnet:
     serviceSubnet: 10.96.0.0/12
@@ -109,3 +122,5 @@ kubectl apply -f calico.yaml
 kubectl completion bash >/etc/bash_completion.d/kubectl
 
 kubectl apply -f https://raw.githubusercontent.com/kubernetes/dashboard/v2.2.0/aio/deploy/recommended.yaml
+```
+
