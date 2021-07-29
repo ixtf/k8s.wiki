@@ -1,9 +1,10 @@
+```bash
 cat <<EOF >  /etc/sysctl.d/k8s.conf
 net.bridge.bridge-nf-call-ip6tables = 1
 net.bridge.bridge-nf-call-iptables = 1
 EOF
 sysctl --system
-
+```
 
 vim /etc/hostname # 修改hostname
 vim /etc/hosts	# 将本机IP指向hostname
